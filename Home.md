@@ -1,6 +1,6 @@
 # RealTimeOcclusion システム統合 Wiki (ポータル)
 
-本プロジェクトは、Intel RealSense 等のセンサーから取得したリアルタイム点群（Point Cloud）を基盤とし、**「視覚的な遮蔽処理（レンダリング・オクルージョン）」**と**「物理的な接触判定・触覚提示（ハプティクス）」**という 2つの高度なサブシステムを軸に構成されています。
+本プロジェクトは、Intel RealSense 等のセンサーから取得したリアルタイム点群（Point Cloud）を基盤とし、**「視覚的な遮蔽処理（レンダリング・オクルージョン）」**と**「物理的な接触判定・触覚提示（ハプティクス）」**という 2つのサブシステムを軸に構成されています。
 
 本ドキュメントは、プロジェクト全体の設計思想・関数仕様を一元管理する統合ポータル（ハブ）です。詳細な機能やアルゴリズムの解説は、以下の専用機能ノード（詳細ドキュメント）に分離されて構成されています。
 
@@ -13,7 +13,6 @@
 ```mermaid
 graph TD
     %% スタイル定義
-    classDef main fill:#2C3E50,stroke:#34495E,stroke-width:2px,color:#ECF0F1;
     classDef render fill:#1A5276,stroke:#2980B9,stroke-width:2px,color:#EBF5FB;
     classDef haptic fill:#78281F,stroke:#C0392B,stroke-width:2px,color:#FDEDEC;
     classDef debug fill:#6C3483,stroke:#8E44AD,stroke-width:2px,color:#F5EEF8;
@@ -21,26 +20,36 @@ graph TD
     classDef display fill:#D35400,stroke:#E67E22,stroke-width:2px,color:#FDEDEC;
     classDef control fill:#7D6608,stroke:#9A7D0A,stroke-width:2px,color:#FEF9E7;
 
-    %% ノード定義
-    WIKI["📄 統合ポータル<br/>(Home)"]:::main
-    PointCloudNode["📦 点群ストリーミング・統合ハブ<br/>(POINTCLOUD_PIPELINE)"]:::common
-    RenderNode["🎨 レンダリング・オクルージョン設計思想<br/>(OCCLUSION_RENDERING)"]:::render
-    HapticsNode["⚡ 空中超音波ハプティクス設計思想<br/>(HAPTICS)"]:::haptic
-    DebugNode["🔍 PCV デバッグ空間演算システム<br/>(DEBUG_PCV)"]:::debug
-    DisplayNode["👓 3D立体視・ハーフミラー制御設計思想<br/>(DISPLAY_3D)"]:::display
-    InitNode["⚙️ 初期化とアライメント・キャリブレーション<br/>(INITIALIZATION)"]:::common
-    ControlNode["🎮 アニメーション・操作キーシステム<br/>(AnimationControls)"]:::control
-    
-    %% データフロー（パイプライン）
-    WIKI -.->|"サブシステム詳細"| InitNode
-    WIKI -.->|"サブシステム詳細"| DebugNode
-    WIKI -.->|"サブシステム詳細"| ControlNode
+    subgraph WIKI ["📄 統合ポータル (Home) - システム全体俯瞰"]
+        direction TD
 
-    InitNode -.->|"アライメント行列供給"| PointCloudNode
-    PointCloudNode -->|"点群統合データ"| RenderNode
-    PointCloudNode -->|"点群統合データ"| HapticsNode
-    RenderNode -->|"オクルージョン合成結果"| DisplayNode
-    DebugNode -.->|"デバッグ参照"| PointCloudNode
+        subgraph Calibration ["⚙️ 0. アライメント・キャリブレーション基盤"]
+            direction LR
+            InitNode["初期化とアライメント<br/>(Initialization)"]:::common
+            DebugNode["PCV デバッグ空間演算<br/>(DebugPCV)"]:::debug
+        end
+
+        PointCloudNode["📦 1. 点群ストリーミング・統合ハブ<br/>(PointCloudPipeline)"]:::common
+        
+        subgraph RealTimeProcessing ["⚡ リアルタイム処理"]
+            direction LR
+            RenderNode["🎨 2. 視覚オクルージョン<br/>(OcclusionRendering)"]:::render
+            HapticsNode["⚡ 3. 衝突判定・トラッキング<br/>(Collision)"]:::haptic
+            AutdNode["🔊 4. 超音波ハプティクス出力<br/>(Haptics)"]:::haptic
+        end
+
+        DisplayNode["👓 5. 3D立体視・ハーフミラー制御<br/>(Display3D)"]:::display
+        ControlNode["🎮 6. アニメーション・操作<br/>(AnimationControls)"]:::control
+
+        %% パイプラインデータフロー
+        Calibration -->|"アライメント行列 / デバッグ参照"| PointCloudNode
+        PointCloudNode -->|"点群統合データ"| RealTimeProcessing
+        HapticsNode -->|"フォーカス・振幅データ"| AutdNode
+        RenderNode -->|"オクルージョン合成結果"| DisplayNode
+        
+        %% 独立した制御系
+        ControlNode -.->|"カメラ追従・UI操作"| RenderNode
+    end
 ```
 
 ---
@@ -49,17 +58,17 @@ graph TD
 
 それぞれの機能やアルゴリズムの詳細、関数構成、Compute Shader 仕様、最適化ポリシーは以下の詳細 Wiki をご参照ください。
 
-### ⚙️ 7. [初期化とアライメント・キャリブレーション](INITIALIZATION)
-*   **目的**: 複数台の RealSense カメラの初期化および位置合わせ（アライメント）を管理し、調整した Transform 情報を JSON ファイルとして保存・復元します。
+### ⚙️ 0. [初期化とアライメント・キャリブレーション](Initialization) / [PCV デバッグビューア](DebugPCV)
+*   **目的**: 実世界のセンサー（RealSense）と仮想空間のアライメント（位置合わせ）を管理し、三次元点群空間を素早くプレビューしてキャリブレーションを行う基盤です。
 *   **コアモジュールと主要設計特徴**:
-    *   **共通データハブとの連携**: `RsGlobalPointCloudManager` が提供するレンダラーリストを元に動作し、`RsMaterialController` とも共通のカメラ参照を共有。
-    *   **JSONベースの設定保存・復元**: 各カメラのローカル位置・回転・スケール情報を `Assets/Config/RealSense/ChildTransforms.json` にエクスポートおよびインポート。
-    *   **エディタのUndo対応**: JSONからのロード時、誤操作を防ぐための Undo/Redo (Ctrl+Z) 履歴登録と、エディタ画面の即時更新。
-*   **詳細はこちら ──> [INITIALIZATION.md](INITIALIZATION) を読む**
+    *   **JSONベースの設定保存・復元**: 各カメラのローカル位置・回転情報を `ChildTransforms.json` にエクスポートおよびインポート。
+    *   **エディタのUndo対応**: 誤操作を防ぐための Undo/Redo (Ctrl+Z) 履歴登録と、エディタ画面の即時更新。
+    *   **レンダリングソース切り替え**: PCV ファイル（CPU読込）と RealSense 統合点群（GPU Buffer）の描画ソースを瞬時に切り替え可能。
+*   **詳細はこちら ──> [Initialization.md](Initialization) / [DebugPCV.md](DebugPCV) を読む**
 
 ---
 
-### 📸 1. [点群ストリーミング・統合パイプライン](POINTCLOUD_PIPELINE)
+### 📸 1. [点群ストリーミング・統合パイプライン](PointCloudPipeline)
 *   **目的**: RealSense からのデータ取得、事前フィルタリング、および複数点群の GPU 非同期マージを行います。
 *   **コアモジュールと主要設計特徴**:
     *   **常時搭載の `RsIntegratedPointCloud` (GPU Direct Mode)**:
@@ -68,11 +77,11 @@ graph TD
         HSV/YCbCr 空間閾値に基づく肌色等の抽出カリング (`RsColorBasedDepthCulling` / `RsGpuCullingProcessor`)、幾何学的アライメント補正 (`RsDepthToColorCalibration`)、およびパラメータ調整支援 (`RsCullingDebugExporter`) を統合。
     *   **GPU ゼロコピー・非同期 CommandBuffer マージ**:
         `RsGlobalPointCloudManager` (GlobalManager) 内で、CommandBuffer (名称 `"RsPointCloud.GlobalMerge"`) を構築し、`Graphics.ExecuteCommandBuffer` により CPU 待機時間ゼロで GPU 上で点群をマージ。
-*   **詳細はこちら ──> [POINTCLOUD_PIPELINE.md](POINTCLOUD_PIPELINE) を読む**
+*   **詳細はこちら ──> [PointCloudPipeline.md](PointCloudPipeline) を読む**
 
 ---
 
-### 🎨 2. [視覚オクルージョン・レンダリングシステム](OCCLUSION_RENDERING)
+### 🎨 2. [視覚オクルージョン・レンダリングシステム](OcclusionRendering)
 *   **目的**: 実環境の点群と Unity 仮想オブジェクトの前後遮蔽（オクルージョン）を URP RenderGraph 上で超高速に計算し、エッジ保存型の Hole Filling（穴埋め）を施して滑らかに描画します。
 *   **コアモジュールと主要設計特徴**:
     *   **常時搭載の `RsIntegratedPointCloud` (GPU Direct Mode)**:
@@ -85,37 +94,39 @@ graph TD
         `PCDRenderPass.RecordRenderGraph` 内で、外部バッファ参照と点数を引き渡すことで、CPU を一切ブロックせずに URP の描画フローへシームレスに組み込み。
     *   **多段 Compute Shader カーネル (`PCD_Occlusion.compute`)**:
         Joint Bilateral 補間、Pull-Push 補完、モルフォロジー演算などの多段演算を GPU 側で実行。また、タグベースのオクルージョン最適化 (`EnableTagBasedOptimization`) による仮想オブジェクト同士のセルフオクルージョン防止制御や、D3D11 環境における SRV/UAV 同時バインドハザードを回避する堅牢なアーキテクチャを採用しています。
-*   **詳細はこちら ──> [OCCLUSION_RENDERING.md](OCCLUSION_RENDERING) を読む**
+*   **詳細はこちら ──> [OcclusionRendering.md](OcclusionRendering) を読む**
 
 ---
 
-### ⚡ 3. [空中超音波ハプティクス（触覚提示）システム](HAPTICS)
-*   **目的**: 統合点群と Unity 上の動的な仮想オブジェクトとの物理的な衝突判定を GPU で並列計算し、空中超音波触覚ディスプレイ（AUTD3等）と連携してリアルタイムに触覚フィードバックを提示します。
+### ⚡ 3. [空中超音波ハプティクス（衝突判定・トラッキング）](Collision)
+*   **目的**: 統合点群と Unity 上の動的な仮想オブジェクトとの物理的な衝突判定を GPU で並列計算し、ハプティクス提示の座標・法線・強度をトラッキングします。
 *   **コアモジュールと特徴**:
     *   `HapCollisionDetectors.cs`: C# 衝突オーケストレーター、BakeMesh による GC 対策。
     *   `HapCollisionDetectors.compute`: Broad-Phase AABB 枝切り、Narrow-Phase サンプリング、アトミック衝突調停。
-*   **詳細はこちら ──> [HAPTICS.md](HAPTICS) を読む**
+*   **詳細はこちら ──> [Collision.md](Collision) を読む**
 
 ---
 
-### 🔍 4. [PCV デバッグビューア](DEBUG_PCV)
-*   **目的**: 三次元点群空間を素早くプレビューし、位置合わせ（キャリブレーション）やビジュアル確認を行うためのシンプルなデバッグ基盤です。
+### 🔊 4. [空中超音波ハプティクス出力システム](Haptics)
+*   **目的**: 衝突判定モジュールから出力された接触重心や強度データを元に音響ホログラフィアルゴリズム（GSPAT）を適用し、AUTD3ハードウェアを駆動して超音波触覚を提示します。また、外部スクリプトからの直接制御（STMやカスタム波形など）の窓口としても機能します。
 *   **コアモジュールと特徴**:
-    *   `PCV_Controller` & `PCV_DataManager`: 点群データの保持と、実世界のデバイスと仮想空間のアライメントを容易にする動的な姿勢補正。
-    *   `PCV_Loader` & `PCV_Renderer`: 外部 PLY/TXT 形式の点群データを CPU で高速にロードし、Unity Mesh として即座にシーンへ描画。
-    *   **レンダリングソース切り替え**: PCV ファイル（CPU）と RealSense 統合点群（GPU Global Buffer）の描画ソースを瞬時に切り替え可能。
-*   **詳細はこちら ──> [DEBUG_PCV.md](DEBUG_PCV) を読む**
+    *   **完全な C# ネイティブ設計**: 旧来の独自ネイティブパッケージへの依存を完全に排除し、公式 `AUTD3Sharp` パッケージのみを用いてフルスクラッチで再構築されました。
+    *   `AUTD3Device.cs`: Unity上の物理的なAUTD3アレイデバイスの配置・ID管理。
+    *   `HAP_AUTDController.cs`: TwinCATリンク管理、トラッキングデータに基づく自動マルチフォーカス出力、接触強度（Force）に応じた動的振幅制御。さらに、旧パッケージ相当の高度な手動API（STM、GainGroup、カスタム変調等）を完備。
+*   **詳細はこちら ──> [Haptics.md](Haptics) を読む**
+
+
 
 ---
 
-### 👓 5. [3D立体視・ハーフミラー制御システム](DISPLAY_3D)
+### 👓 5. [3D立体視・ハーフミラー制御システム](Display3D)
 *   **目的**: 物理的な視線トラッキングセンサー（SRDisplay等）が取得した座標と、ハーフミラーを用いた鏡面世界（光学配置）の視差を完全に一致させます。
 *   **コアモジュールと特徴**:
     *   **SDK標準トラッキングの完全活用**: 独自の座標計算やカメラ同期（`StereoCameraController` 等）を廃止し、SDKの標準カメラ機能（`Use Direct GPU Image Buffer = OFF`）をそのまま活用することで、トラッキング精度とパフォーマンスを最大化。
     *   **空間の鏡像反転 (`PCD_RenderPass_BindParams`)**: 
         ハーフミラー越しの正しい視差（パララックス）を得るため、カメラ側の投影行列（フラスタム）は一切いじりません。代わりに、描画対象である点群データをコンピュートシェーダーへ送る直前に、ディスプレイ中心（`CameraAdjuster` の `displayTransform`）を基準としたローカルX軸反転を ViewMatrix に適用します。
     *   **仮想オブジェクトの同期**: 点群の鏡面世界と空間を一致させるため、Unity上の仮想オブジェクト（例：狐など）は親TransformのスケールXを `-1` に設定するだけで、カリング（裏返り）の破綻なく正しい視差で描画されます。
-*   **詳細はこちら ──> [DISPLAY_3D.md](DISPLAY_3D) を読む**
+*   **詳細はこちら ──> [Display3D.md](Display3D) を読む**
 
 ---
 
