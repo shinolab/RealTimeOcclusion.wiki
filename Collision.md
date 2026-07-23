@@ -1,8 +1,10 @@
-# RealTimeOcclusion 空中超音波ハプティクス（触覚提示）システム設計思想・アルゴリズム詳細
+# 衝突判定・クラスタリングシステム (HCD Pipeline)
 
-## 🔗 統合プロジェクトポータル
-
-本システムは、プロジェクトのメインポータルである **[RealTimeOcclusion システム統合 Wiki (Home)** の「ハプティクス（触覚提示）ノード」として位置づけられており、視覚的なレンダリングシステムから完全に独立して設計されています。
+> 📂 **親ノード**: [Wiki.md (Home) | 🏷️ **種類**: 🏗️ システム設計書
+>
+> [RealTimeOcclusion Wiki (Home) に戻る
+>
+> 📎 **関連ドキュメント**: [CollisionAlgorithmComparison.md](CollisionAlgorithmComparison)
 
 ---
 
@@ -13,7 +15,7 @@
 旧仕様（`HapCollisionDetectors` 単体）から大幅なリアーキテクチャが行われ、複数のプロセッサを連結する `HCD_Pipeline` 構造へ進化しました。
 
 > 💡 **ネイティブアルゴリズムとの比較について**
-> 元のC++実装（PointCloudAnalyzer等）との数学的・構造的なアルゴリズムの違い（Union-Findと空間ハッシュの違い、トラッキング手法の最適化など）については、詳細ドキュメント **[CollisionAlgorithmComparison.md](./CollisionAlgorithmComparison.md)** を参照してください。本アーキテクチャはハプティクス向けにGPU完結で極限まで最適化されていますが、抽出されるクラスタやトラッキングの挙動はネイティブ版とおおむね同等となるよう設計されています。
+> 元のC++実装（PointCloudAnalyzer等）との数学的・構造的なアルゴリズムの違い（Union-Findと空間ハッシュの違い、トラッキング手法の最適化など）については、詳細ドキュメント **[CollisionAlgorithmComparison.md](CollisionAlgorithmComparison)** を参照してください。本アーキテクチャはハプティクス向けにGPU完結で極限まで最適化されていますが、抽出されるクラスタやトラッキングの挙動はネイティブ版とおおむね同等となるよう設計されています。
 
 ```text
 [リアルタイム統合点群バッファ] (RsGlobalPointCloudManager)

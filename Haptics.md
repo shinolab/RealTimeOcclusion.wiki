@@ -1,5 +1,11 @@
 # 空中超音波ハプティクス（AUTD制御）システム
 
+> 📂 **親ノード**: [Wiki.md (Home) | 🏷️ **種類**: 🏗️ システム設計書
+>
+> [RealTimeOcclusion Wiki (Home) に戻る
+>
+> 📎 **関連ドキュメント**: [HapticsAlgorithmComparison.md](HapticsAlgorithmComparison) | [FoxFootHaptics.md](FoxFootHaptics) | [HowToUseHaptics.md](HowToUseHaptics) | [AUTD3_SDK_Transition.md](AUTD3_SDK_Transition)
+
 本モジュールは、`Collision.md`（接触判定およびクラスタリング）から出力された高精度な接触重心や法線、および接触強度（Force）データを受け取り、実際にハードウェア（AUTD3: Airborne Ultrasound Tactile Display）を駆動して空中超音波による触覚フィードバックを提示します。
 
 ## 1. モジュールの役割と位置づけ
@@ -12,7 +18,7 @@
    Collision モジュールから確定したトラッキングデータを受け取り、それを音響ホログラフィ（GSPAT等）のソルバーに流し込み、TwinCAT 経由で物理的な超音波フェーズドアレイデバイスを駆動します。
 
 > 💡 **ネイティブアルゴリズムとの比較について**
-> 詳細ドキュメント **[HapticsAlgorithmComparison.md](./HapticsAlgorithmComparison.md)** を参照してください。
+> 詳細ドキュメント **[HapticsAlgorithmComparison.md](HapticsAlgorithmComparison)** を参照してください。
 
 ---
 
