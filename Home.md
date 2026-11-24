@@ -90,7 +90,7 @@ graph TD
 | | 🏗️ | [Keyboard.md](Keyboard) | 統制キーボード管理システム (`AppKeyboardManager` & `AppKeyboard`) |
 | **1** | 🏗️ | [PointCloudPipeline.md](PointCloudPipeline) | RealSense 点群取得 → GPU 非同期マージ |
 | | 🏗️ | └── [DummyPointCloud.md](DummyPointCloud) | Unity 3Dモデルからのダミー点群生成・法線ノイズ・外れ値付与 |
-| **2** | 🏗️ | [OcclusionRendering.md](OcclusionRendering) | URP RenderGraph 上の点群オクルージョン処理 (Mode 8/20/36/256 & 1クロックLUT参照) |
+| **2** | 🏗️ | [OcclusionRendering.md](OcclusionRendering) | URP RenderGraph 上の点群オクルージョン処理 (Mode 8/20/36/256, 密度適応型LUT, 神クラス解消済み) |
 | **3** | 🏗️ | [Collision.md](Collision) | GPU 衝突判定・クラスタリング (HCD Pipeline) |
 | | 🔬 | └── [CollisionAlgorithmComparison.md](CollisionAlgorithmComparison) | Native C++ vs GPU の数理モデル比較 |
 | **4** | 🏗️ | [Haptics.md](Haptics) | AUTD3 超音波ハプティクス出力制御 |
@@ -111,21 +111,21 @@ graph TD
 ## 3. 各サブシステム概要
 
 ### ⚙️ 0. 基盤・初期化・ログ
-複数 RealSense カメラの位置合わせ（キャリブレーション）と、JSON ベースのアライメント設定の保存・復元を管理します。PCV デバッグビューアにより点群データのプレビューが可能です。また、統制ログ管理システム (`AppLogManager` & `AppLogger`) により全モジュールのログトグルを一元制御します。
+複数 RealSense カメラの位置合わせ（キャリブレーション）と、JSON ベースのアライメント設定の保存・復元を管理します。親管理コンポーネント群は `RsGeneralController`（`RsGeneralControllerEditor` の統合タブ UI）から一元操作でき、PCV デバッグビューアにより点群データのプレビューが可能です。また、統制ログ管理システム (`AppLogManager` & `AppLogger`) により全モジュールのログトグルを一元制御します。
 
 📎 詳細: [Initialization.md](Initialization) / [DebugPCV.md](DebugPCV) / [Logging.md](Logging)
 
 ---
 
 ### 📦 1. 点群ストリーミング・統合パイプライン
-RealSense からの非同期データ取得、HSV/YCbCr カラーフィルタリング、および GPU ゼロコピー CommandBuffer マージを行います。統合点群バッファはオクルージョンとハプティクスの両パイプラインへ供給されます。実機カメラなし環境向けにダミー点群生成および法線ノイズ・外れ値付与機能 (`DummyPointCloud`) も提供します。
+RealSense からの非同期データ取得（`RsRealSenseRenderer` による統合窓口、`RsPipelineSession` / `RsProcessingRunner` / `RsPipelineStartHelper` による Pure C# 分離とバックグラウンド直列化起動）、HSV/YCbCr カラーフィルタリング、および `RsGlobalRendererRegistry` を用いた GPU ゼロコピー CommandBuffer マージを行います。統合点群バッファはオクルージョンとハプティクスの両パイプラインへ供給されます。実機カメラなし環境向けに 1 コンポーネント統合版のダミー点群システム（`RsDummyRealSenseRenderer`）および法線ノイズ・外れ値付与機能 (`DummyPointCloud`) も提供します。
 
 📎 詳細: [PointCloudPipeline.md](PointCloudPipeline) / [DummyPointCloud.md](DummyPointCloud)
 
 ---
 
 ### 🎨 2. 視覚オクルージョン・レンダリングシステム
-URP RenderGraph 上で点群をスクリーン空間に投影し、仮想オブジェクトとの前後遮蔽を計算します。多段 Compute Shader（Joint Bilateral 補間、Pull-Push 補完、モルフォロジー演算）により、エッジ保存型の滑らかな Hole Filling を実現しています。
+URP RenderGraph 上で点群をスクリーン空間に投影し、仮想オブジェクトとの前後遮蔽を計算します。`PCDPatternLutProcessor`（Pure C# LUT 構築・キャッシュ）・`PCDOcclusionDebugSettings`・`PCDVirtualContactGizmoDrawer` への責務分離により神クラス化を解消しつつ、`CalculateDensity` で算出したタイルごとのスクリーン密度に応じた最適 LUT 自動切替（`Density-Adaptive LUT`）と、多段 Compute Shader によるエッジ保存型 Hole Filling を実現しています。
 
 📎 詳細: [OcclusionRendering.md](OcclusionRendering)
 
@@ -193,3 +193,5 @@ SRDisplay 等の裸眼立体ディスプレイ環境において、ワールド�
    毎フレームの配列確保や一時オブジェクト生成を完全に排除し、バッファリサイズ時のキャッシュ＆再利用、構造体プール等を徹底しています。
 3. **アンマネージドネイティブ参照の厳密なライフサイクル管理**:
    C++ ネイティブ参照のメモリリークを確実に防止するため、`using` や `Dispose()` による速やかな解放を徹底し、高頻度動作時でも安定したパフォーマンスを維持します。
+4. **非ブロッキング初期化と不要通信の排除**:
+   RealSense パイプラインは `RsPipelineSession` によりバックグラウンドで直列化起動（`_pipelineStartLock`）してメインスレッドの停止を防ぎ、`PR_VirtualObjectManager` の重複初期化抑止や `HAP_CurrentAUTDBackend` / `HAP_CurrentHardwareConfigurator` の送信前キャッシュ判定によって起動時・毎フレームの不要な負荷を排除しています。
